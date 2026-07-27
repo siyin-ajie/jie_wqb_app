@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#2196F3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>WQB 回测工具</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f5f5f5;
+    color: #333;
+    line-height: 1.5;
+}
+.container { max-width: 700px; margin: 0 auto; padding: 16px; }
+.header {
+    background: #2196F3;
+    color: white;
+    padding: 16px;
+    border-radius: 8px;
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.header h1 { font-size: 20px; font-weight: 500; }
+.header button {
+    background: rgba(255,255,255,0.2);
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+}
+.card {
+    background: white;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+.card h2 {
+    font-size: 16px;
+    margin-bottom: 12px;
+    color: #555;
+    font-weight: 500;
+}
+input, textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 14px;
+    font-family: inherit;
+    resize: vertical;
+}
+input:focus, textarea:focus {
+    outline: none;
+    border-color: #2196F3;
+}
+textarea {
+    min-height: 200px;
+    font-family: monospace;
+    font-size: 12px;
+}
+.btn {
+    width: 100%;
+    padding: 14px;
+    background: #2196F3;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 16px;
+    cursor: pointer;
+    margin-top: 12px;
+}
+.btn:disabled { background: #ccc; cursor: not-allowed; }
+.btn-secondary {
+    background: #607D8B;
+    margin-top: 8px;
+}
+.row { display: flex; gap: 12px; margin-bottom: 12px; }
+.row > * { flex: 1; }
+label { font-size: 13px; color: #666; display: block; margin-bottom: 4px; }
+.error { color: #f44336; padding: 10px; background: #ffebee; border-radius: 6px; margin-top: 10px; font-size: 14px; }
+.success { color: #4CAF50; padding: 10px; background: #e8f5e9; border-radius: 6px; margin-top: 10px; font-size: 14px; }
+.result {
+    background: #fafafa;
+    border: 1px solid #eee;
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+.result .name { font-weight: 600; color: #2196F3; margin-bottom: 4px; }
+.result .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.result .metric { display: flex; justify-content: space-between; }
+.result .metric .val { font-family: monospace; font-weight: 500; }
+.high { color: #4CAF50; }
+.low { color: #f44336; }
+.status-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    margin-left: 8px;
+}
+.status-loading { background: #FFF3E0; color: #E65100; }
+.status-done { background: #E8F5E9; color: #2E7D32; }
+.status-error { background: #FFEBEE; color: #C62828; }
+.progress-text { text-align: center; color: #666; font-size: 14px; margin: 10px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>WQB 回测工具</h1>
+        <button id="logoutBtn" style="display:none">退出登录</button>
+    </div>
+
+    <div id="loginSection">
+        <div class="card">
+            <h2>登录 WorldQuant BRAIN</h2>
+            <div class="row">
+                <div>
+                    <label>邮箱</label>
+                    <input type="email" id="email" placeholder="your@email.com">
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>密码</label>
+                    <input type="password" id="password" placeholder="••••••••">
+                </div>
+            </div>
+            <button class="btn" id="loginBtn">登录</button>
+            <div id="loginError"></div>
+        </div>
+    </div>
+
+    <div id="mainSection" style="display:none">
+        <div class="card">
+            <h2>回测配置（JSON）</h2>
+            <textarea id="jsonInput" placeholder='粘贴 JSON 格式的回测配置&#10;包含 settings 和 expressions'></textarea>
+            <button class="btn" id="runBtn">开始回测</button>
+            <button class="btn btn-secondary" id="clearBtn">清空结果</button>
+            <div id="runError"></div>
+        </div>
+
+        <div id="progressSection" style="display:none">
+            <div class="card">
+                <h2>回测进度</h2>
+                <div class="progress-text" id="progressText">准备中...</div>
+                <div id="resultsList"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const API_BASE = 'https://www.worldquantbrain.com';
+
+function getToken() { return localStorage.getItem('wqb_token'); }
+function getEmail() { return localStorage.getItem('wqb_email'); }
+function saveToken(token, email) { localStorage.setItem('wqb_token', token); localStorage.setItem('wqb_email', email); }
+function clearToken() { localStorage.removeItem('wqb_token'); localStorage.removeItem('wqb_email'); }
+
+async function apiRequest(path, opts = {}) {
+    const token = getToken();
+    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const res = await fetch(API_BASE + path, { ...opts, headers });
+    const text = await res.text();
+    try { return { ok: res.ok, status: res.status, data: JSON.parse(text) }; }
+    catch { return { ok: res.ok, status: res.status, data: text }; }
+}
+
+function show(sel) { document.querySelector(sel).style.display = 'block'; }
+function hide(sel) { document.querySelector(sel).style.display = 'none'; }
+
+function init() {
+    if (getToken()) {
+        hide('#loginSection');
+        show('#mainSection');
+        document.querySelector('#logoutBtn').style.display = 'block';
+    }
+}
+
+document.querySelector('#loginBtn').addEventListener('click', async () => {
+    const email = document.querySelector('#email').value.trim();
+    const password = document.querySelector('#password').value;
+    document.querySelector('#loginError').innerHTML = '';
+    document.querySelector('#loginBtn').disabled = true;
+    document.querySelector('#loginBtn').textContent = '登录中...';
+
+    try {
+        const res = await apiRequest('/users/auth', { method: 'POST', body: JSON.stringify({ email, password }) });
+        if (res.ok) {
+            saveToken(res.data.token, email);
+            hide('#loginSection');
+            show('#mainSection');
+            document.querySelector('#logoutBtn').style.display = 'block';
+        } else {
+            document.querySelector('#loginError').innerHTML = '<div class="error">登录失败: ' + (res.data.detail || res.data || res.status) + '</div>';
+        }
+    } catch (e) {
+        document.querySelector('#loginError').innerHTML = '<div class="error">网络错误: ' + e.message + '</div>';
+    } finally {
+        document.querySelector('#loginBtn').disabled = false;
+        document.querySelector('#loginBtn').textContent = '登录';
+    }
+});
+
+document.querySelector('#logoutBtn').addEventListener('click', () => {
+    clearToken();
+    show('#loginSection');
+    hide('#mainSection');
+    document.querySelector('#logoutBtn').style.display = 'none';
+});
+
+function renderResultCard(r, idx, total) {
+    const statusClass = r.status === 'DONE' ? 'status-done' : r.status === 'CANCELLED' || r.status === 'ERROR' ? 'status-error' : 'status-loading';
+    const statusText = r.status || '加载中';
+    const sharpeVal = r.sharpe ? (r.sharpe >= 0 ? r.sharpe : Math.abs(r.sharpe)).toFixed(4) : '-';
+    const fitnessVal = r.fitness ? (r.fitness >= 0 ? r.fitness : Math.abs(r.fitness)).toFixed(4) : '-';
+    const turnVal = r.turnover ? r.turnover.toFixed(4) : '-';
+    const returnsVal = r.returns ? (r.returns * 100).toFixed(2) + '%' : '-';
+
+    return `
+    <div class="result" id="result-${idx}">
+        <div class="name">${idx + 1}/${total}. ${r.name} <span class="status-badge ${statusClass}">${statusText}</span></div>
+        <div class="metrics">
+            <div class="metric"><span>Sharpe:</span><span class="val">${sharpeVal}</span></div>
+            <div class="metric"><span>Fitness:</span><span class="val">${fitnessVal}</span></div>
+            <div class="metric"><span>Turnover:</span><span class="val">${turnVal}</span></div>
+            <div class="metric"><span>Returns:</span><span class="val">${returnsVal}</span></div>
+            <div class="metric"><span>Drawdown:</span><span class="val">${r.drawdown ? r.drawdown.toFixed(4) : '-'}</span></div>
+            <div class="metric"><span>Grade:</span><span class="val">${r.grade || '-'}</span></div>
+        </div>
+        <div style="font-size:11px; color:#999; margin-top:6px; word-break:break-all">${r.alphaId || ''}</div>
+    </div>`;
+}
+
+async function waitForAlpha(alphaId, onUpdate) {
+    for (let i = 0; i < 60; i++) {
+        try {
+            const res = await apiRequest('/alphas/' + alphaId);
+            if (res.ok) {
+                const alpha = res.data;
+                const status = (alpha.status || '').toUpperCase();
+                onUpdate(status, alpha);
+                if (status === 'DONE') return alpha;
+                if (status === 'CANCELLED' || status === 'ERROR') throw new Error(status);
+            }
+        } catch (e) {
+            if (i === 59) throw e;
+        }
+        await new Promise(r => setTimeout(r, 3000));
+    }
+    throw new Error('Timeout');
+}
+
+document.querySelector('#runBtn').addEventListener('click', async () => {
+    const jsonText = document.querySelector('#jsonInput').value.trim();
+    document.querySelector('#runError').innerHTML = '';
+    document.querySelector('#resultsList').innerHTML = '';
+    let jsonData;
+    try { jsonData = JSON.parse(jsonText); }
+    catch (e) { document.querySelector('#runError').innerHTML = '<div class="error">JSON 解析失败: ' + e.message + '</div>'; return; }
+
+    const expressions = jsonData.expressions || [];
+    if (!expressions.length) { document.querySelector('#runError').innerHTML = '<div class="error">expressions 为空</div>'; return; }
+
+    document.querySelector('#runBtn').disabled = true;
+    show('#progressSection');
+
+    const results = [];
+    for (let i = 0; i < expressions.length; i++) {
+        const expr = expressions[i];
+        const result = { name: expr.name, expression: expr.expression, status: 'QUEUED', alphaId: '', sharpe: 0, fitness: 0, turnover: 0, returns: 0, drawdown: 0, grade: '-' };
+        results.push(result);
+        document.querySelector('#progressText').textContent = `正在回测 ${i + 1}/${expressions.length}: ${expr.name}`;
+        document.querySelector('#resultsList').insertAdjacentHTML('beforeend', renderResultCard(result, i, expressions.length));
+
+        try {
+            const body = { settings: jsonData.settings, expressions: [{ name: expr.name, expression: expr.expression }] };
+            const submitRes = await apiRequest('/alphas', { method: 'POST', body: JSON.stringify(body) });
+            if (!submitRes.ok) throw new Error('提交失败 ' + submitRes.status);
+
+            let alphaId;
+            if (Array.isArray(submitRes.data) && submitRes.data.length) alphaId = submitRes.data[0].id;
+            else if (submitRes.data.id) alphaId = submitRes.data.id;
+            else throw new Error('返回格式错误');
+
+            result.alphaId = alphaId;
+
+            await waitForAlpha(alphaId, (status, alpha) => {
+                result.status = status;
+                const isData = alpha.is || {};
+                result.sharpe = isData.sharpe || 0;
+                result.fitness = isData.fitness || 0;
+                result.turnover = isData.turnover || 0;
+                result.returns = isData.returns || 0;
+                result.drawdown = isData.drawdown || 0;
+                result.grade = isData.grade || '-';
+                const el = document.querySelector('#result-' + i);
+                if (el) el.outerHTML = renderResultCard(result, i, expressions.length);
+            });
+        } catch (e) {
+            result.status = 'ERROR';
+            const el = document.querySelector('#result-' + i);
+            if (el) el.outerHTML = renderResultCard(result, i, expressions.length);
+        }
+    }
+
+    document.querySelector('#progressText').textContent = `全部完成！共 ${expressions.length} 个`;
+    document.querySelector('#runBtn').disabled = false;
+});
+
+document.querySelector('#clearBtn').addEventListener('click', () => {
+    document.querySelector('#resultsList').innerHTML = '';
+    hide('#progressSection');
+});
+
+init();
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('service-worker.js').catch(() => {});
+    });
+}
+</script>
+</body>
+</html>
